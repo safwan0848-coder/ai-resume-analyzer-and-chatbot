@@ -1,6 +1,6 @@
 # CareerMind AI – Frontend
 
-React + Vite + Tailwind CSS frontend for CareerMind AI (Phase 2: Authentication).
+React + Vite + Tailwind CSS frontend for CareerMind AI (Phase 2: Authentication & Phase 3: Resume Management).
 
 ## Tech Stack
 
@@ -51,7 +51,13 @@ The Django backend routes authentication under `/api/auth/` (`http://127.0.0.1:8
 npm run dev
 ```
 
-## Linting & Production Build
+## Linting, Testing & Production Build
+
+Run Vitest component tests:
+
+```bash
+npm test
+```
 
 Run ESLint:
 
@@ -97,3 +103,10 @@ npm run preview
 | Logout & blacklist refresh token | `POST` | `/api/auth/logout/` | Bearer JWT |
 | Retrieve current profile | `GET` | `/api/auth/profile/` | Bearer JWT |
 | Update `first_name` / `last_name` | `PATCH` | `/api/auth/profile/` | Bearer JWT |
+| List user resumes (paginated) | `GET` | `/api/resumes/` | Bearer JWT |
+| Upload resume (`multipart/form-data`) | `POST` | `/api/resumes/` | Bearer JWT |
+| Retrieve resume details | `GET` | `/api/resumes/<id>/` | Bearer JWT |
+| Update resume title | `PATCH` | `/api/resumes/<id>/` | Bearer JWT |
+| Replace resume file (`multipart/form-data`) | `PUT` | `/api/resumes/<id>/file/` | Bearer JWT |
+| Delete resume | `DELETE` | `/api/resumes/<id>/` | Bearer JWT |
+| Download resume (`blob`) | `GET` | `/api/resumes/<id>/download/` | Bearer JWT |

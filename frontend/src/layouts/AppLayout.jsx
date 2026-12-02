@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LayoutDashboard, LogOut, User } from 'lucide-react';
+import { FileText, LayoutDashboard, LogOut, User } from 'lucide-react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 
 import BrandLogo from '../components/common/BrandLogo';
@@ -8,6 +8,7 @@ import { useAuth } from '../hooks/useAuth';
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/resumes', label: 'My Resumes', icon: FileText },
   { to: '/profile', label: 'Profile', icon: User },
 ];
 

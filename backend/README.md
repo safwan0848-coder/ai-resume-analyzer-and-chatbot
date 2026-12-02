@@ -1,0 +1,86 @@
+# CareerMind AI – Backend
+
+Django + Django REST Framework backend for CareerMind AI.
+
+## Setup & Migrations
+
+Activate the virtual environment and run migrations from `backend/`:
+
+```bash
+.\venv\Scripts\python.exe manage.py check
+.\venv\Scripts\python.exe manage.py makemigrations
+.\venv\Scripts\python.exe manage.py migrate
+```
+
+## Running Tests
+
+Run the full backend test suite (including `accounts` and `resumes` tests):
+
+```bash
+.\venv\Scripts\python.exe manage.py test -v 2
+```
+
+## Phase 3: Resume Management
+
+### `Resume` Model (`resumes/models.py`)
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `id` | `UUIDField` (PK) | Unique resume identifier |
+| `user` | `ForeignKey` (`accounts.User`) | Owning user (`CASCADE` delete) |
+| `title` | `CharField(255)` | User-friendly resume title |
+| `file` | `FileField` | Stored under `media/resumes/<user_id>/<uuid>.<ext>` |
+| `original_filename` | `CharField(255)` | Sanitized original uploaded filename |
+| `file_type` | `CharField(10)` | `PDF` or `DOCX` |
+| `file_size` | `PositiveBigIntegerField` | File size in bytes |
+| `created_at` | `DateTimeField` | Upload timestamp |
+| `updated_at` | `DateTimeField` | Last modification timestamp |
+
+### Supported Formats & Size Limit
+
+- **Allowed formats:** `.pdf` (validated via `%PDF-` signature + MIME) and `.docx` (validated via `PK\x03\x04` ZIP header + `[Content_Types].xml` + `word/` OOXML structure).
+- **Maximum size:** `5 MB` (`RESUME_MAX_FILE_SIZE = 5 * 1024 * 1024` in `config/settings.py`).
+
+### Local Media Storage
+
+- `MEDIA_ROOT` is configured at `backend/media/`.
+- Uploaded files are stored under `media/resumes/<user_id>/<uuid>.<ext>` using UUID filenames to prevent collisions and path traversal.
+- `MEDIA_URL` is **not** exposed as an unrestricted public static route; downloads are served only through the authenticated ownership-checked download endpoint.
+
+### API Endpoints (All Require `Authorization: Bearer <access>`)
+
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/api/resumes/` | List current user's resumes (paginated) |
+| `POST` | `/api/resumes/` | Upload a resume (`multipart/form-data`: `title`, `file`) |
+| `GET` | `/api/resumes/<uuid>/` | Retrieve resume details |
+| `PATCH` | `/api/resumes/<uuid>/` | Update resume metadata (`title` only) |
+| `PUT` / `PATCH` | `/api/resumes/<uuid>/file/` | Replace resume file (`multipart/form-data`: `file`) |
+| `DELETE` | `/api/resumes/<uuid>/` | Delete resume record and stored file |
+| `GET` | `/api/resumes/<uuid>/download/` | Download resume file after ownership check |
+
+#### Upload Request Example (`POST /api/resumes/`)
+
+`Content-Type: multipart/form-data`
+- `title`: `"Python Developer Resume"`
+- `file`: `<resume.pdf>`
+
+#### Response Example (`201 Created` / `200 OK`)
+
+```json
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "title": "Python Developer Resume",
+  "original_filename": "resume.pdf",
+  "file_type": "PDF",
+  "file_size": 245000,
+  "created_at": "2026-12-02T12:00:00Z",
+  "updated_at": "2026-12-02T12:00:00Z",
+  "download_url": "/api/resumes/550e8400-e29b-41d4-a716-446655440000/download/"
+}
+```
+
+### Known Limitations
+
+- Local filesystem storage (`media/`) is used for development; cloud object storage (e.g., S3) is deferred to deployment phases.
+- `django-cors-headers` is not configured in `config/settings.py`; use the Vite dev proxy (`VITE_API_BASE_URL=/api`) during local frontend development.

@@ -81,3 +81,16 @@ export function parseApiError(error, fallbackMessage = 'Something went wrong. Pl
     fieldErrors,
   };
 }
+
+export async function normalizeBlobError(error) {
+  const data = error?.response?.data;
+  if (typeof Blob !== 'undefined' && data instanceof Blob) {
+    try {
+      const text = await data.text();
+      error.response.data = JSON.parse(text);
+    } catch {
+      error.response.data = {};
+    }
+  }
+  return error;
+}

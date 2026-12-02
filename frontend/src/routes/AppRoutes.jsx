@@ -6,6 +6,8 @@ import Dashboard from '../pages/Dashboard';
 import Profile from '../pages/Profile';
 import Login from '../pages/auth/Login';
 import Register from '../pages/auth/Register';
+import ResumeDetail from '../pages/resumes/ResumeDetail';
+import ResumeList from '../pages/resumes/ResumeList';
 import ProtectedRoute from './ProtectedRoute';
 import PublicRoute from './PublicRoute';
 
@@ -24,6 +26,8 @@ export default function AppRoutes() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
           <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/resumes" element={<ResumeList />} />
+          <Route path="/resumes/:id" element={<ResumeDetail />} />
           <Route path="/profile" element={<Profile />} />
         </Route>
       </Route>
