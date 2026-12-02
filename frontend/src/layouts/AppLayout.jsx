@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Briefcase, FileText, LayoutDashboard, LogOut, Sparkles, User } from 'lucide-react';
+import { BookOpen, Briefcase, FileText, LayoutDashboard, LogOut, Sparkles, User } from 'lucide-react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 
 import BrandLogo from '../components/common/BrandLogo';
@@ -34,6 +34,13 @@ export default function AppLayout() {
     user?.email ||
     'Account';
 
+  const navItems = user?.is_staff
+    ? [
+        ...NAV_ITEMS,
+        { to: '/knowledge-base', label: 'Knowledge Base', icon: BookOpen },
+      ]
+    : NAV_ITEMS;
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
@@ -44,7 +51,7 @@ export default function AppLayout() {
             </NavLink>
 
             <nav aria-label="Main navigation" className="flex items-center gap-1">
-              {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+              {navItems.map(({ to, label, icon: Icon }) => (
                 <NavLink
                   key={to}
                   to={to}

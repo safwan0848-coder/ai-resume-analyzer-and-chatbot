@@ -142,3 +142,41 @@ LLM_MODEL=llama-3.3-70b-versatile
 - `POST /api/analyses/` runs 3 sequential LLM stages (`extract_resume_profile`, `extract_job_requirements`, `generate_feedback`).
 - Each stage allows up to 3 attempts (`LLM_TIMEOUT_SECONDS = 25s` + `0.5s` / `1.0s` exponential backoff = `76.5s` max per stage, `229.5s` worst-case total).
 - Reverse proxies or WSGI servers with 30s–60s request timeouts may time out under severe upstream LLM degradation; async background workers (e.g., Celery/Redis) are deferred to a future scaling phase.
+
+---
+
+## Phase 6 – RAG Knowledge Base + PostgreSQL pgvector
+
+### Architecture
+The `knowledge_base` app stores shared career reference material (`KnowledgeDocument` and `KnowledgeChunk`) isolated from personal user resumes, jobs, and analyses:
+- `models.py`: `KnowledgeDocument` (UUID, category, SHA-256 `file_hash`, status lifecycle, `created_by` with `SET_NULL`) and `KnowledgeChunk` (UUID, `CASCADE` FK, unique `(document, chunk_index)`, `embedding_model`, `embedding_dimensions`, `pgvector.django.VectorField(dimensions=1536)`).
+- `permissions.py`: `IsKnowledgeAdmin` restricts management endpoints to authenticated active administrators (`is_staff` / `is_superuser`).
+- `extractors.py`: Validates extension, size (`KNOWLEDGE_MAX_FILE_SIZE`, default 10 MB), MIME type, Windows/POSIX filename sanitization, DOCX ZIP entry/uncompressed-size limits, PDF page limits, and binary/text signatures for PDF (`pypdf`), DOCX (`python-docx`), and TXT; rejects empty, corrupted, encrypted, and scanned/image-only PDFs (OCR is out of scope).
+- `chunking.py`: Paragraph-preserving, word-boundary text chunker with configurable token size (`KNOWLEDGE_CHUNK_SIZE=300`) and overlap (`KNOWLEDGE_CHUNK_OVERLAP=50`) using a deterministic regex word/punctuation token estimator.
+- `embeddings.py`: Provider-independent `EmbeddingProvider` interface with `OpenAIEmbeddingProvider` (`text-embedding-3-small`, 1536 dimensions, batching, timeout/429/5xx retries, strict index & dimension validation) and `MockEmbeddingProvider` (default when `EMBEDDING_PROVIDER` is unset) for offline testing.
+- `services.py`: Synchronous, transaction-safe ingestion (`process_knowledge_document`) with atomic `processing_token` + `processing_started_at` claim ownership, conservative stale-claim recovery (`KNOWLEDGE_PROCESSING_TIMEOUT_SECONDS`, default `900`), duplicate `file_hash` detection + `IntegrityError` race cleanup, atomic chunk swap on reprocessing (preserving prior chunks if DB replacement fails), safe `FAILED` error capture, and post-commit storage cleanup on deletion (`delete_knowledge_document`).
+- `views.py`: `APIView`-only endpoints under `/api/knowledge-base/documents/` (`GET/POST /`, `GET/DELETE /<uuid>/`, `GET /<uuid>/chunks/` paginated chunk preview, `GET /<uuid>/status/`, `POST /<uuid>/reprocess/`). Detail responses bound inline chunk previews to 20 chunks (`chunks_truncated` flag).
+
+### Environment Configuration (`.env`)
+- `manage.py`, `config/wsgi.py`, `config/asgi.py`, and `config/settings.py` automatically load `backend/.env` using `python-dotenv` with `override=False` (hosting environment variables always take precedence).
+- `DJANGO_SECRET_KEY` is read from the environment; a fallback key is used only when `DJANGO_DEBUG=True`. Production (`DJANGO_DEBUG=False`) raises `ImproperlyConfigured` if `DJANGO_SECRET_KEY` is missing.
+- `EMBEDDING_PROVIDER` defaults to `mock` when unconfigured so an absent `.env` never triggers paid API requests. Set `EMBEDDING_PROVIDER=openai` and `EMBEDDING_API_KEY` locally in `backend/.env` for OpenAI embeddings.
+
+### Database & pgvector Setup
+PostgreSQL + `pgvector` is the production/RAG target. `knowledge_base/migrations/0001_initial.py` runs `pgvector.django.VectorExtension()` (`CREATE EXTENSION IF NOT EXISTS vector;`) before creating `KnowledgeChunk`.
+1. Install PostgreSQL and the `pgvector` extension for your PostgreSQL major version.
+2. Create a database (e.g., `careermind`) and configure `DB_ENGINE=postgresql`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, and `DB_PORT` in `backend/.env`.
+3. Configure `EMBEDDING_PROVIDER=openai`, `EMBEDDING_API_KEY`, `EMBEDDING_MODEL=text-embedding-3-small`, and `EMBEDDING_DIMENSIONS=1536` in `backend/.env`.
+4. Run migrations: `.\venv\Scripts\python.exe manage.py migrate`.
+
+> **Development Fallback Note:** When `DB_ENGINE=sqlite` (default fallback), `manage.py check`, migrations, and unit/API tests with `MockEmbeddingProvider` run without PostgreSQL, while `VectorExtension()` is skipped and native vector similarity queries (`CosineDistance`, `HnswIndex`) are unavailable.
+
+### Testing
+- Run full backend suite (SQLite fallback + `MockEmbeddingProvider`):
+  `.\venv\Scripts\python.exe manage.py test -v 2`
+- Run PostgreSQL + `pgvector` integration tests (with `DB_ENGINE=postgresql` configured in `backend/.env`):
+  `.\venv\Scripts\python.exe manage.py test knowledge_base.tests.KnowledgeBasePgVectorIntegrationTests -v 2`
+
+### Scope & Limitations
+- Phase 6 covers knowledge ingestion and vector storage only. Semantic search, retrieval/ranking, and the RAG chatbot are deferred to Phase 7 and Phase 8.
+- Document ingestion runs synchronously inside the upload/reprocess request; large documents or slow embedding API responses may hit reverse-proxy request timeouts until async workers are introduced.

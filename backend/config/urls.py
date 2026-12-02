@@ -23,4 +23,5 @@ urlpatterns = [
     path('api/resumes/', include('resumes.urls')),
     path('api/jobs/', include('jobs.urls')),
     path('api/analyses/', include('analysis.urls')),
+    path('api/knowledge-base/documents/', include('knowledge_base.urls')),
 ]

@@ -14,20 +14,42 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+from dotenv import load_dotenv
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Load local .env if present without overriding hosting environment variables.
+load_dotenv(BASE_DIR / '.env', override=False)
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-dz=0dpzp!sf7=x)6&m(-kl2-9p&f!pt9x4p4$2kos_x8_ne_z#'
+def _env_bool(name, default=False):
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ('1', 'true', 'yes', 'on')
+
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = _env_bool('DJANGO_DEBUG', default=True)
 
-ALLOWED_HOSTS = ['localhost', '127.0.0.1']
+# SECURITY WARNING: keep the secret key used in production secret!
+_DEV_FALLBACK_SECRET_KEY = 'django-insecure-dev-only-change-in-production'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '').strip()
+if not SECRET_KEY:
+    if DEBUG:
+        SECRET_KEY = _DEV_FALLBACK_SECRET_KEY
+    else:
+        raise ImproperlyConfigured(
+            'DJANGO_SECRET_KEY environment variable must be set when DJANGO_DEBUG is False.'
+        )
+
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
+    if host.strip()
+]
 
 
 # Application definition
@@ -48,6 +70,7 @@ INSTALLED_APPS = [
     'resumes',
     'jobs',
     'analysis',
+    'knowledge_base',
 ]
 
 MIDDLEWARE = [
@@ -83,12 +106,30 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+DB_ENGINE = os.environ.get('DB_ENGINE', 'sqlite').strip().lower()
+
+if DB_ENGINE in ('postgresql', 'postgres'):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.environ.get('DB_NAME', 'careermind'),
+            'USER': os.environ.get('DB_USER', 'postgres'),
+            'PASSWORD': os.environ.get('DB_PASSWORD', ''),
+            'HOST': os.environ.get('DB_HOST', 'localhost'),
+            'PORT': os.environ.get('DB_PORT', '5432'),
+        }
     }
-}
+elif DB_ENGINE == 'sqlite':
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
+else:
+    raise ImproperlyConfigured(
+        f'Unsupported DB_ENGINE "{DB_ENGINE}". Must be one of: sqlite, postgresql, postgres.'
+    )
 
 
 # Password validation
@@ -131,6 +172,7 @@ STATIC_URL = 'static/'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 RESUME_MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
+KNOWLEDGE_MAX_FILE_SIZE = int(os.environ.get('KNOWLEDGE_MAX_FILE_SIZE', str(10 * 1024 * 1024)))  # 10 MB
 
 
 # Email
@@ -167,6 +209,53 @@ LLM_API_KEY = os.environ.get('LLM_API_KEY', '')
 LLM_MODEL = os.environ.get('LLM_MODEL', 'llama-3.3-70b-versatile')
 LLM_BASE_URL = os.environ.get('LLM_BASE_URL', 'https://api.groq.com/openai/v1')
 LLM_TIMEOUT_SECONDS = int(os.environ.get('LLM_TIMEOUT_SECONDS', '25'))
+
+
+def _env_int(name, default):
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw.strip())
+    except ValueError as exc:
+        raise ImproperlyConfigured(
+            f'{name} must be a valid integer, got "{raw}".'
+        ) from exc
+
+
+# Knowledge Base Embedding & Chunking Configuration (keys loaded from environment)
+# Default to 'mock' when unconfigured so absent .env never triggers paid API calls.
+EMBEDDING_PROVIDER = os.environ.get('EMBEDDING_PROVIDER', 'mock')
+EMBEDDING_API_KEY = os.environ.get('EMBEDDING_API_KEY', '')
+EMBEDDING_MODEL = os.environ.get('EMBEDDING_MODEL', 'text-embedding-3-small')
+EMBEDDING_BASE_URL = os.environ.get('EMBEDDING_BASE_URL', 'https://api.openai.com/v1')
+EMBEDDING_DIMENSIONS = _env_int('EMBEDDING_DIMENSIONS', 1536)
+EMBEDDING_TIMEOUT_SECONDS = _env_int('EMBEDDING_TIMEOUT_SECONDS', 30)
+EMBEDDING_BATCH_SIZE = _env_int('EMBEDDING_BATCH_SIZE', 64)
+KNOWLEDGE_CHUNK_SIZE = _env_int('KNOWLEDGE_CHUNK_SIZE', 300)
+KNOWLEDGE_CHUNK_OVERLAP = _env_int('KNOWLEDGE_CHUNK_OVERLAP', 50)
+KNOWLEDGE_PROCESSING_TIMEOUT_SECONDS = _env_int(
+    'KNOWLEDGE_PROCESSING_TIMEOUT_SECONDS', 900
+)
+
+for _setting_name, _setting_value in (
+    ('KNOWLEDGE_MAX_FILE_SIZE', KNOWLEDGE_MAX_FILE_SIZE),
+    ('EMBEDDING_DIMENSIONS', EMBEDDING_DIMENSIONS),
+    ('EMBEDDING_TIMEOUT_SECONDS', EMBEDDING_TIMEOUT_SECONDS),
+    ('EMBEDDING_BATCH_SIZE', EMBEDDING_BATCH_SIZE),
+    ('KNOWLEDGE_CHUNK_SIZE', KNOWLEDGE_CHUNK_SIZE),
+    ('KNOWLEDGE_PROCESSING_TIMEOUT_SECONDS', KNOWLEDGE_PROCESSING_TIMEOUT_SECONDS),
+):
+    if _setting_value <= 0:
+        raise ImproperlyConfigured(
+            f'{_setting_name} must be a positive integer, got {_setting_value}.'
+        )
+
+if KNOWLEDGE_CHUNK_OVERLAP < 0 or KNOWLEDGE_CHUNK_OVERLAP >= KNOWLEDGE_CHUNK_SIZE:
+    raise ImproperlyConfigured(
+        f'KNOWLEDGE_CHUNK_OVERLAP ({KNOWLEDGE_CHUNK_OVERLAP}) must be >= 0 and '
+        f'smaller than KNOWLEDGE_CHUNK_SIZE ({KNOWLEDGE_CHUNK_SIZE}).'
+    )
 
 
 # SimpleJWT

@@ -13,6 +13,9 @@ import JobList from '../pages/jobs/JobList';
 import AnalysisCreate from '../pages/analysis/AnalysisCreate';
 import AnalysisDetail from '../pages/analysis/AnalysisDetail';
 import AnalysisHistory from '../pages/analysis/AnalysisHistory';
+import KnowledgeDocumentDetail from '../pages/knowledge_base/KnowledgeDocumentDetail';
+import KnowledgeDocumentList from '../pages/knowledge_base/KnowledgeDocumentList';
+import KnowledgeDocumentUpload from '../pages/knowledge_base/KnowledgeDocumentUpload';
 import ProtectedRoute from './ProtectedRoute';
 import PublicRoute from './PublicRoute';
 
@@ -38,6 +41,9 @@ export default function AppRoutes() {
           <Route path="/analyses" element={<AnalysisHistory />} />
           <Route path="/analyses/new" element={<AnalysisCreate />} />
           <Route path="/analyses/:id" element={<AnalysisDetail />} />
+          <Route path="/knowledge-base" element={<KnowledgeDocumentList />} />
+          <Route path="/knowledge-base/upload" element={<KnowledgeDocumentUpload />} />
+          <Route path="/knowledge-base/:id" element={<KnowledgeDocumentDetail />} />
           <Route path="/profile" element={<Profile />} />
         </Route>
       </Route>
