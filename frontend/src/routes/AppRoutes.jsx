@@ -16,6 +16,7 @@ import AnalysisHistory from '../pages/analysis/AnalysisHistory';
 import KnowledgeDocumentDetail from '../pages/knowledge_base/KnowledgeDocumentDetail';
 import KnowledgeDocumentList from '../pages/knowledge_base/KnowledgeDocumentList';
 import KnowledgeDocumentUpload from '../pages/knowledge_base/KnowledgeDocumentUpload';
+import KnowledgeSearch from '../pages/knowledge_base/KnowledgeSearch';
 import ProtectedRoute from './ProtectedRoute';
 import PublicRoute from './PublicRoute';
 
@@ -44,6 +45,7 @@ export default function AppRoutes() {
           <Route path="/knowledge-base" element={<KnowledgeDocumentList />} />
           <Route path="/knowledge-base/upload" element={<KnowledgeDocumentUpload />} />
           <Route path="/knowledge-base/:id" element={<KnowledgeDocumentDetail />} />
+          <Route path="/knowledge-search" element={<KnowledgeSearch />} />
           <Route path="/profile" element={<Profile />} />
         </Route>
       </Route>

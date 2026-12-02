@@ -17,6 +17,8 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path
 
+from knowledge_base.views import KnowledgeRetrieveView
+
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/auth/', include('accounts.urls')),
@@ -24,4 +26,5 @@ urlpatterns = [
     path('api/jobs/', include('jobs.urls')),
     path('api/analyses/', include('analysis.urls')),
     path('api/knowledge-base/documents/', include('knowledge_base.urls')),
+    path('api/knowledge-base/retrieve/', KnowledgeRetrieveView.as_view(), name='knowledge-retrieve'),
 ]

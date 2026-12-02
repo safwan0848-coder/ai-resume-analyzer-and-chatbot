@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Briefcase, FileText, LayoutDashboard, LogOut, Sparkles, User } from 'lucide-react';
+import { BookOpen, Briefcase, FileText, LayoutDashboard, LogOut, Search, Sparkles, User } from 'lucide-react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 
 import BrandLogo from '../components/common/BrandLogo';
@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { to: '/resumes', label: 'My Resumes', icon: FileText },
   { to: '/jobs', label: 'Jobs', icon: Briefcase },
   { to: '/analyses', label: 'Analyses', icon: Sparkles },
+  { to: '/knowledge-search', label: 'Knowledge Search', icon: Search },
   { to: '/profile', label: 'Profile', icon: User },
 ];
 

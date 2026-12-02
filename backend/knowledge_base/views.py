@@ -7,8 +7,14 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .embeddings import EmbeddingProviderError
 from .models import KnowledgeChunk, KnowledgeDocument
 from .permissions import IsKnowledgeAdmin
+from .retrieval import (
+    RetrievalError,
+    UnsupportedVectorBackendError,
+    retrieve_knowledge_chunks,
+)
 from .serializers import (
     KnowledgeChunkPreviewSerializer,
     KnowledgeDocumentDetailSerializer,
@@ -16,6 +22,8 @@ from .serializers import (
     KnowledgeDocumentQuerySerializer,
     KnowledgeDocumentStatusSerializer,
     KnowledgeDocumentUploadSerializer,
+    KnowledgeRetrieveRequestSerializer,
+    KnowledgeRetrieveResponseSerializer,
 )
 from .services import (
     KnowledgeProcessingError,
@@ -168,5 +176,39 @@ class KnowledgeDocumentReprocessView(APIView):
 
         return Response(
             KnowledgeDocumentDetailSerializer(completed).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class KnowledgeRetrieveView(APIView):
+    """Authenticated semantic retrieval endpoint over shared COMPLETED knowledge documents."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = KnowledgeRetrieveRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        params = serializer.validated_data
+
+        try:
+            payload = retrieve_knowledge_chunks(
+                query=params['query'],
+                top_k=params.get('top_k', 5),
+                document_id=params.get('document_id'),
+                category=params.get('category') or None,
+                file_type=params.get('file_type') or None,
+            )
+        except UnsupportedVectorBackendError as exc:
+            return Response({'detail': exc.message}, status=exc.status_code)
+        except RetrievalError as exc:
+            return Response({'detail': exc.message}, status=exc.status_code)
+        except EmbeddingProviderError as exc:
+            return Response(
+                {'detail': 'Embedding service failed. Please try again later.'},
+                status=exc.status_code,
+            )
+
+        return Response(
+            KnowledgeRetrieveResponseSerializer(payload).data,
             status=status.HTTP_200_OK,
         )

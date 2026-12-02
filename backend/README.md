@@ -180,3 +180,20 @@ PostgreSQL + `pgvector` is the production/RAG target. `knowledge_base/migrations
 ### Scope & Limitations
 - Phase 6 covers knowledge ingestion and vector storage only. Semantic search, retrieval/ranking, and the RAG chatbot are deferred to Phase 7 and Phase 8.
 - Document ingestion runs synchronously inside the upload/reprocess request; large documents or slow embedding API responses may hit reverse-proxy request timeouts until async workers are introduced.
+
+---
+
+## Phase 7 – Semantic Search & Retrieval
+
+### Retrieval Architecture
+- `knowledge_base/retrieval.py`: `retrieve_knowledge_chunks` validates `query` and `top_k` (`1..20`, default `5`), checks `connection.vendor == 'postgresql'`, embeds the query through `get_embedding_provider()`, enforces `embedding_model` + `embedding_dimensions` compatibility, filters to `KnowledgeDocument.Status.COMPLETED` (with optional `document_id`, `category`, and `file_type`), and ranks chunks using `pgvector.django.CosineDistance('embedding', query_vector)`.
+- **Similarity Score:** Returns cosine similarity (`1.0 - cosine_distance`, in `[-1.0, 1.0]`), not a relevance probability percentage.
+- **SQLite Fallback Behavior:** Attempting retrieval on SQLite raises `UnsupportedVectorBackendError` (`HTTP 501 Not Implemented`) rather than faking vector similarity or returning silent empty results.
+
+### Endpoint
+- `POST /api/knowledge-base/retrieve/` (authenticated users via JWT; shared `COMPLETED` career knowledge only)
+- Request: `{ "query": "What skills are required for a Python backend developer?", "top_k": 5, "category": "TECHNICAL_SKILLS" }`
+- Response (`200 OK`): `{ "query": "...", "results": [{ "chunk_id": "...", "document_id": "...", "document_title": "...", "document_category": "...", "file_type": "...", "chunk_index": 0, "content": "...", "token_count": 42, "similarity": 0.8742 }], "total_results": 1 }`
+
+### Scope
+- Phase 7 covers semantic retrieval only; RAG prompt construction and the AI career chatbot belong to Phase 8.

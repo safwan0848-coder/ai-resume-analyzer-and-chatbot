@@ -1019,6 +1019,337 @@ class KnowledgeConcurrencyAndReprocessTests(TestCase):
         self.assertIsNone(winner.processing_started_at)
 
 
+class KnowledgeRetrievalTests(TestCase):
+    def setUp(self):
+        self.media_dir = tempfile.mkdtemp()
+        self.override = override_settings(
+            MEDIA_ROOT=self.media_dir,
+            EMBEDDING_PROVIDER='mock',
+            EMBEDDING_MODEL='mock-embedding-v1',
+            EMBEDDING_DIMENSIONS=DEFAULT_VECTOR_DIMENSIONS,
+        )
+        self.override.enable()
+
+    def tearDown(self):
+        self.override.disable()
+        shutil.rmtree(self.media_dir, ignore_errors=True)
+
+    def test_request_serializer_validation(self):
+        from .serializers import KnowledgeRetrieveRequestSerializer
+
+        completed_doc = KnowledgeDocument.objects.create(
+            title='Completed Guide',
+            category=KnowledgeDocument.Category.INTERVIEW_PREP,
+            file=_create_txt_upload('completed.txt'),
+            original_filename='completed.txt',
+            file_size=120,
+            file_hash='c1' * 32,
+            file_type=KnowledgeDocument.FileType.TXT,
+            status=KnowledgeDocument.Status.COMPLETED,
+        )
+        failed_doc = KnowledgeDocument.objects.create(
+            title='Failed Guide',
+            file=_create_txt_upload('failed.txt'),
+            original_filename='failed.txt',
+            file_size=120,
+            file_hash='c2' * 32,
+            file_type=KnowledgeDocument.FileType.TXT,
+            status=KnowledgeDocument.Status.FAILED,
+        )
+
+        # Empty / whitespace / single-char / excessively long queries
+        for bad_query in ('', '   ', 'a', 'x' * 1001):
+            s = KnowledgeRetrieveRequestSerializer(data={'query': bad_query})
+            self.assertFalse(s.is_valid())
+            self.assertIn('query', s.errors)
+
+        # Invalid top_k
+        for bad_k in (0, -3, 21, 'abc'):
+            s = KnowledgeRetrieveRequestSerializer(
+                data={'query': 'Python backend skills', 'top_k': bad_k}
+            )
+            self.assertFalse(s.is_valid())
+            self.assertIn('top_k', s.errors)
+
+        # Invalid / non-completed document_id and invalid filters
+        import uuid
+        for bad_doc_id in ('not-a-uuid', str(uuid.uuid4()), str(failed_doc.id)):
+            s = KnowledgeRetrieveRequestSerializer(
+                data={'query': 'Python backend skills', 'document_id': bad_doc_id}
+            )
+            self.assertFalse(s.is_valid())
+            self.assertIn('document_id', s.errors)
+
+        bad_cat = KnowledgeRetrieveRequestSerializer(
+            data={'query': 'Python backend skills', 'category': 'INVALID_CAT'}
+        )
+        self.assertFalse(bad_cat.is_valid())
+        self.assertIn('category', bad_cat.errors)
+
+        bad_type = KnowledgeRetrieveRequestSerializer(
+            data={'query': 'Python backend skills', 'file_type': 'EXE'}
+        )
+        self.assertFalse(bad_type.is_valid())
+        self.assertIn('file_type', bad_type.errors)
+
+        # Valid request with completed document_id and filters
+        valid = KnowledgeRetrieveRequestSerializer(
+            data={
+                'query': '  Python backend skills  ',
+                'top_k': 3,
+                'document_id': str(completed_doc.id),
+                'category': KnowledgeDocument.Category.INTERVIEW_PREP,
+                'file_type': KnowledgeDocument.FileType.TXT,
+            }
+        )
+        self.assertTrue(valid.is_valid(), valid.errors)
+        self.assertEqual(valid.validated_data['query'], 'Python backend skills')
+        self.assertEqual(valid.validated_data['top_k'], 3)
+
+    def test_sqlite_backend_raises_unsupported_vector_backend_error(self):
+        from .retrieval import UnsupportedVectorBackendError, retrieve_knowledge_chunks
+
+        if connection.vendor == 'postgresql':
+            self.skipTest('Test specifically verifies SQLite unsupported-backend guard.')
+
+        with self.assertRaises(UnsupportedVectorBackendError) as ctx:
+            retrieve_knowledge_chunks('Python backend developer skills', provider=MockEmbeddingProvider())
+        self.assertEqual(ctx.exception.status_code, 501)
+
+    def test_query_embedding_failure_timeout_and_invalid_vector_rejected(self):
+        from .retrieval import RetrievalConfigurationError, retrieve_knowledge_chunks
+
+        class FailingProvider(MockEmbeddingProvider):
+            def embed_text(self, text):
+                raise EmbeddingProviderError('Upstream timeout', status_code=504)
+
+        class WrongDimProvider(MockEmbeddingProvider):
+            def get_dimensions(self):
+                return 512
+
+        class NaNVectorProvider(MockEmbeddingProvider):
+            def embed_text(self, text):
+                return [float('nan')] * DEFAULT_VECTOR_DIMENSIONS
+
+        with patch('knowledge_base.retrieval.connection') as mock_conn:
+            mock_conn.vendor = 'postgresql'
+
+            with self.assertRaises(EmbeddingProviderError) as timeout_ctx:
+                retrieve_knowledge_chunks('Python APIs', provider=FailingProvider())
+            self.assertEqual(timeout_ctx.exception.status_code, 504)
+
+            with self.assertRaises(RetrievalConfigurationError) as dim_ctx:
+                retrieve_knowledge_chunks('Python APIs', provider=WrongDimProvider())
+            self.assertEqual(dim_ctx.exception.status_code, 500)
+
+            with self.assertRaises(EmbeddingProviderError):
+                retrieve_knowledge_chunks('Python APIs', provider=NaNVectorProvider())
+
+    def test_direct_service_invalid_top_k_and_dimension_mismatch(self):
+        from .retrieval import (
+            MAX_TOP_K,
+            RetrievalConfigurationError,
+            RetrievalError,
+            retrieve_knowledge_chunks,
+        )
+
+        class BadModelProvider(MockEmbeddingProvider):
+            def get_model_name(self):
+                return '   '
+
+        with patch('knowledge_base.retrieval.connection') as mock_conn:
+            mock_conn.vendor = 'postgresql'
+
+            for bad_top_k in (True, False, 1.5, '5', 0, -1, MAX_TOP_K + 1):
+                with self.assertRaises(RetrievalError) as ctx:
+                    retrieve_knowledge_chunks(
+                        'Python APIs',
+                        top_k=bad_top_k,
+                        provider=MockEmbeddingProvider(),
+                    )
+                self.assertEqual(ctx.exception.status_code, 400)
+
+            with self.assertRaises(RetrievalConfigurationError) as model_ctx:
+                retrieve_knowledge_chunks('Python APIs', provider=BadModelProvider())
+            self.assertEqual(model_ctx.exception.status_code, 500)
+
+    def test_retrieval_query_filters_model_compatibility_top_k_and_cosine_similarity_math(self):
+        import uuid
+        from types import SimpleNamespace
+        from .retrieval import retrieve_knowledge_chunks
+
+        doc_id = uuid.uuid4()
+        chunk_high = SimpleNamespace(
+            id=uuid.uuid4(),
+            document_id=doc_id,
+            document=SimpleNamespace(
+                title='Backend Guide',
+                category=KnowledgeDocument.Category.TECHNICAL_SKILLS,
+                file_type=KnowledgeDocument.FileType.PDF,
+            ),
+            chunk_index=1,
+            content='Django REST Framework and PostgreSQL indexing.',
+            token_count=7,
+            distance=0.12,
+        )
+        chunk_opposite = SimpleNamespace(
+            id=uuid.uuid4(),
+            document_id=doc_id,
+            document=SimpleNamespace(
+                title='Backend Guide',
+                category=KnowledgeDocument.Category.TECHNICAL_SKILLS,
+                file_type=KnowledgeDocument.FileType.PDF,
+            ),
+            chunk_index=2,
+            content='Unrelated opposite direction vector.',
+            token_count=5,
+            distance=1.25,  # cosine similarity = -0.25 (must NOT be clamped as probability)
+        )
+
+        mock_qs = MagicMock()
+        mock_qs.filter.return_value = mock_qs
+        mock_qs.annotate.return_value = mock_qs
+        mock_qs.order_by.return_value = [chunk_high, chunk_opposite]
+
+        with patch('knowledge_base.retrieval.connection') as mock_conn, patch(
+            'knowledge_base.retrieval.KnowledgeChunk.objects.select_related',
+            return_value=mock_qs,
+        ):
+            mock_conn.vendor = 'postgresql'
+            result = retrieve_knowledge_chunks(
+                query='Django PostgreSQL',
+                top_k=2,
+                document_id=doc_id,
+                category=KnowledgeDocument.Category.TECHNICAL_SKILLS,
+                file_type=KnowledgeDocument.FileType.PDF,
+                provider=MockEmbeddingProvider(model_name='mock-embedding-v1'),
+            )
+
+        # Verify strict COMPLETED status + model/dimension compatibility filters
+        mock_qs.filter.assert_any_call(
+            document__status=KnowledgeDocument.Status.COMPLETED,
+            embedding_model='mock-embedding-v1',
+            embedding_dimensions=DEFAULT_VECTOR_DIMENSIONS,
+        )
+        mock_qs.filter.assert_any_call(document_id=doc_id)
+        mock_qs.filter.assert_any_call(document__category=KnowledgeDocument.Category.TECHNICAL_SKILLS)
+        mock_qs.filter.assert_any_call(document__file_type=KnowledgeDocument.FileType.PDF)
+        mock_qs.order_by.assert_called_once_with('distance', 'chunk_index')
+
+        self.assertEqual(result['total_results'], 2)
+        self.assertEqual(result['results'][0]['similarity'], 0.88)
+        self.assertEqual(result['results'][1]['similarity'], -0.25)
+
+    def test_empty_results_handled_cleanly(self):
+        from .retrieval import retrieve_knowledge_chunks
+
+        mock_qs = MagicMock()
+        mock_qs.filter.return_value = mock_qs
+        mock_qs.annotate.return_value = mock_qs
+        mock_qs.order_by.return_value = []
+
+        with patch('knowledge_base.retrieval.connection') as mock_conn, patch(
+            'knowledge_base.retrieval.KnowledgeChunk.objects.select_related',
+            return_value=mock_qs,
+        ):
+            mock_conn.vendor = 'postgresql'
+            result = retrieve_knowledge_chunks(
+                query='Quantum underwater basket weaving',
+                top_k=5,
+                provider=MockEmbeddingProvider(),
+            )
+
+        self.assertEqual(result['results'], [])
+        self.assertEqual(result['total_results'], 0)
+
+
+class KnowledgeRetrievalAPITests(APITestCase):
+    def setUp(self):
+        self.retrieve_url = '/api/knowledge-base/retrieve/'
+        self.regular_user = User.objects.create_user(
+            email='searcher@example.com',
+            password='StrongPassword123!',
+            first_name='Search',
+            last_name='User',
+            is_staff=False,
+        )
+
+    def test_unauthenticated_rejected_and_authenticated_user_allowed(self):
+        res_anon = self.client.post(
+            self.retrieve_url,
+            {'query': 'Python backend skills'},
+            format='json',
+        )
+        self.assertEqual(res_anon.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        self.client.force_authenticate(user=self.regular_user)
+        if connection.vendor != 'postgresql':
+            # On SQLite, authenticated user passes auth/validation and receives explicit 501
+            res_sqlite = self.client.post(
+                self.retrieve_url,
+                {'query': 'Python backend skills'},
+                format='json',
+            )
+            self.assertEqual(res_sqlite.status_code, status.HTTP_501_NOT_IMPLEMENTED)
+            self.assertIn('pgvector', res_sqlite.data['detail'].lower())
+
+    def test_api_validation_provider_error_and_safe_response_shape(self):
+        import uuid
+
+        self.client.force_authenticate(user=self.regular_user)
+
+        # Invalid payload -> 400
+        res_bad = self.client.post(
+            self.retrieve_url,
+            {'query': ' ', 'top_k': 50},
+            format='json',
+        )
+        self.assertEqual(res_bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Provider failure -> 502/504 (distinct from 501 and 200 empty)
+        with patch(
+            'knowledge_base.views.retrieve_knowledge_chunks',
+            side_effect=EmbeddingProviderError('Provider timeout', status_code=504),
+        ):
+            res_err = self.client.post(
+                self.retrieve_url,
+                {'query': 'Python backend skills'},
+                format='json',
+            )
+            self.assertEqual(res_err.status_code, status.HTTP_504_GATEWAY_TIMEOUT)
+
+        # Successful retrieval -> 200 with no internal fields or embedding vectors
+        sample_payload = {
+            'query': 'Python backend skills',
+            'results': [
+                {
+                    'chunk_id': uuid.uuid4(),
+                    'document_id': uuid.uuid4(),
+                    'document_title': 'Python Guide',
+                    'document_category': 'TECHNICAL_SKILLS',
+                    'file_type': 'TXT',
+                    'chunk_index': 0,
+                    'content': 'Python, Django, DRF, PostgreSQL.',
+                    'token_count': 6,
+                    'similarity': 0.91,
+                }
+            ],
+            'total_results': 1,
+        }
+        with patch('knowledge_base.views.retrieve_knowledge_chunks', return_value=sample_payload):
+            res_ok = self.client.post(
+                self.retrieve_url,
+                {'query': 'Python backend skills', 'top_k': 5},
+                format='json',
+            )
+        self.assertEqual(res_ok.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_ok.data['total_results'], 1)
+        item = res_ok.data['results'][0]
+        self.assertNotIn('embedding', item)
+        self.assertNotIn('file', item)
+        self.assertNotIn('processing_token', item)
+
+
 @unittest.skipUnless(
     connection.vendor == 'postgresql',
     'PostgreSQL + pgvector integration tests require DB_ENGINE=postgresql.',
@@ -1053,3 +1384,49 @@ class KnowledgeBasePgVectorIntegrationTests(TestCase):
         )
         self.assertIsNotNone(nearest)
         self.assertIsNotNone(nearest.distance)
+
+    def test_pgvector_retrieve_knowledge_chunks_ordering_and_exclusions(self):
+        from .retrieval import retrieve_knowledge_chunks
+
+        provider = MockEmbeddingProvider()
+        completed_doc = KnowledgeDocument.objects.create(
+            title='PostgreSQL Career Guide',
+            category=KnowledgeDocument.Category.TECHNICAL_SKILLS,
+            file=_create_txt_upload(
+                'pg_career.txt',
+                'Python backend developers build REST APIs with Django and PostgreSQL.',
+            ),
+            original_filename='pg_career.txt',
+            file_size=120,
+            file_hash='d1' * 32,
+            file_type=KnowledgeDocument.FileType.TXT,
+        )
+        process_knowledge_document(completed_doc, provider=provider)
+
+        failed_doc = KnowledgeDocument.objects.create(
+            title='Failed Excluded Doc',
+            file=_create_txt_upload('pg_failed.txt'),
+            original_filename='pg_failed.txt',
+            file_size=100,
+            file_hash='d2' * 32,
+            file_type=KnowledgeDocument.FileType.TXT,
+            status=KnowledgeDocument.Status.FAILED,
+        )
+        KnowledgeChunk.objects.create(
+            document=failed_doc,
+            chunk_index=0,
+            content='Should never be returned because document failed.',
+            content_hash='d3' * 32,
+            token_count=8,
+            embedding_model=provider.get_model_name(),
+            embedding_dimensions=provider.get_dimensions(),
+            embedding=provider.embed_text('Python backend developers'),
+        )
+
+        res = retrieve_knowledge_chunks(
+            query='Python backend developers',
+            top_k=5,
+            provider=provider,
+        )
+        self.assertEqual(res['total_results'], 1)
+        self.assertEqual(str(res['results'][0]['document_id']), str(completed_doc.id))

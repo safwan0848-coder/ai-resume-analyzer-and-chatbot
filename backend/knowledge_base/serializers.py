@@ -3,6 +3,7 @@ from rest_framework import serializers
 
 from .extractors import compute_sha256, validate_knowledge_file
 from .models import KnowledgeChunk, KnowledgeDocument
+from .retrieval import DEFAULT_TOP_K, MAX_TOP_K
 from .services import safe_delete_storage_file
 
 MAX_DETAIL_CHUNKS_PREVIEW = 20
@@ -199,3 +200,72 @@ class KnowledgeDocumentStatusSerializer(serializers.ModelSerializer):
             'updated_at',
         )
         read_only_fields = fields
+
+
+class KnowledgeRetrieveRequestSerializer(serializers.Serializer):
+    """Validates semantic retrieval queries, top_k limits, and safe metadata filters."""
+
+    query = serializers.CharField(
+        required=True,
+        allow_blank=False,
+        max_length=1000,
+    )
+    top_k = serializers.IntegerField(
+        required=False,
+        default=DEFAULT_TOP_K,
+        min_value=1,
+        max_value=MAX_TOP_K,
+    )
+    document_id = serializers.UUIDField(required=False, allow_null=True)
+    category = serializers.ChoiceField(
+        choices=KnowledgeDocument.Category.choices,
+        required=False,
+        allow_blank=True,
+    )
+    file_type = serializers.ChoiceField(
+        choices=KnowledgeDocument.FileType.choices,
+        required=False,
+        allow_blank=True,
+    )
+
+    def validate_query(self, value):
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise serializers.ValidationError(
+                'Query must contain at least 2 non-whitespace characters.'
+            )
+        return cleaned
+
+    def validate_document_id(self, value):
+        if value is None:
+            return None
+        if not KnowledgeDocument.objects.filter(
+            pk=value,
+            status=KnowledgeDocument.Status.COMPLETED,
+        ).exists():
+            raise serializers.ValidationError(
+                'The specified document is not available for retrieval.'
+            )
+        return value
+
+
+class KnowledgeRetrieveResultSerializer(serializers.Serializer):
+    """Safe representation of a single retrieved knowledge chunk."""
+
+    chunk_id = serializers.UUIDField(read_only=True)
+    document_id = serializers.UUIDField(read_only=True)
+    document_title = serializers.CharField(read_only=True)
+    document_category = serializers.CharField(read_only=True)
+    file_type = serializers.CharField(read_only=True)
+    chunk_index = serializers.IntegerField(read_only=True)
+    content = serializers.CharField(read_only=True)
+    token_count = serializers.IntegerField(read_only=True)
+    similarity = serializers.FloatField(read_only=True)
+
+
+class KnowledgeRetrieveResponseSerializer(serializers.Serializer):
+    """Structured response payload for semantic knowledge retrieval."""
+
+    query = serializers.CharField(read_only=True)
+    results = KnowledgeRetrieveResultSerializer(many=True, read_only=True)
+    total_results = serializers.IntegerField(read_only=True)

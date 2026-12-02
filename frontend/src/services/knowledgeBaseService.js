@@ -48,4 +48,19 @@ export const knowledgeBaseService = {
   async deleteDocument(documentId) {
     await api.delete(`/knowledge-base/documents/${documentId}/`);
   },
+
+  async retrieveKnowledge({ query, top_k = 5, category = '', file_type = '', document_id = '' }) {
+    const payload = { query, top_k };
+    if (category) {
+      payload.category = category;
+    }
+    if (file_type) {
+      payload.file_type = file_type;
+    }
+    if (document_id) {
+      payload.document_id = document_id;
+    }
+    const { data } = await api.post('/knowledge-base/retrieve/', payload);
+    return data;
+  },
 };
