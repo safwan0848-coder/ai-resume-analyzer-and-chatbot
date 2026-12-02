@@ -112,3 +112,33 @@ Run the full backend test suite (including `accounts` and `resumes` tests):
 | `GET` | `/api/jobs/<uuid>/` | Retrieve job details with full `description` |
 | `PATCH` | `/api/jobs/<uuid>/` | Update job fields |
 | `DELETE` | `/api/jobs/<uuid>/` | Delete job (`204 No Content`) |
+
+---
+
+## Phase 5: AI Resume Analysis
+
+### Local Environment Setup
+
+Copy `backend/.env.example` to `backend/.env` and set your local provider credentials (never commit `backend/.env`):
+
+```env
+LLM_PROVIDER=groq
+LLM_API_KEY=your_local_groq_api_key
+LLM_MODEL=llama-3.3-70b-versatile
+```
+
+### Analysis Endpoints (All Require `Authorization: Bearer <access>`)
+
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| `POST` | `/api/analyses/` | Run synchronous resume-versus-job analysis (throttled: `10/hour`) |
+| `GET` | `/api/analyses/` | List paginated analysis history |
+| `GET` | `/api/analyses/<uuid>/` | Retrieve full analysis report & snapshots |
+| `GET` | `/api/analyses/<uuid>/status/` | Check analysis status |
+| `POST` | `/api/analyses/<uuid>/retry/` | Retry a `FAILED` analysis (if original Resume & Job still exist) |
+
+### Synchronous Latency & Timeout Notes
+
+- `POST /api/analyses/` runs 3 sequential LLM stages (`extract_resume_profile`, `extract_job_requirements`, `generate_feedback`).
+- Each stage allows up to 3 attempts (`LLM_TIMEOUT_SECONDS = 25s` + `0.5s` / `1.0s` exponential backoff = `76.5s` max per stage, `229.5s` worst-case total).
+- Reverse proxies or WSGI servers with 30s–60s request timeouts may time out under severe upstream LLM degradation; async background workers (e.g., Celery/Redis) are deferred to a future scaling phase.

@@ -10,6 +10,9 @@ import ResumeDetail from '../pages/resumes/ResumeDetail';
 import ResumeList from '../pages/resumes/ResumeList';
 import JobDetail from '../pages/jobs/JobDetail';
 import JobList from '../pages/jobs/JobList';
+import AnalysisCreate from '../pages/analysis/AnalysisCreate';
+import AnalysisDetail from '../pages/analysis/AnalysisDetail';
+import AnalysisHistory from '../pages/analysis/AnalysisHistory';
 import ProtectedRoute from './ProtectedRoute';
 import PublicRoute from './PublicRoute';
 
@@ -32,6 +35,9 @@ export default function AppRoutes() {
           <Route path="/resumes/:id" element={<ResumeDetail />} />
           <Route path="/jobs" element={<JobList />} />
           <Route path="/jobs/:id" element={<JobDetail />} />
+          <Route path="/analyses" element={<AnalysisHistory />} />
+          <Route path="/analyses/new" element={<AnalysisCreate />} />
+          <Route path="/analyses/:id" element={<AnalysisDetail />} />
           <Route path="/profile" element={<Profile />} />
         </Route>
       </Route>

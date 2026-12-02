@@ -115,3 +115,8 @@ npm run preview
 | Retrieve job details | `GET` | `/api/jobs/<id>/` | Bearer JWT |
 | Update job | `PATCH` | `/api/jobs/<id>/` | Bearer JWT |
 | Delete job | `DELETE` | `/api/jobs/<id>/` | Bearer JWT |
+| Run AI resume analysis | `POST` | `/api/analyses/` | Bearer JWT |
+| List analysis history | `GET` | `/api/analyses/` | Bearer JWT |
+| Retrieve analysis report | `GET` | `/api/analyses/<id>/` | Bearer JWT |
+| Check analysis status | `GET` | `/api/analyses/<id>/status/` | Bearer JWT |
+| Retry failed analysis | `POST` | `/api/analyses/<id>/retry/` | Bearer JWT |
