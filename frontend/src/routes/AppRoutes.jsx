@@ -8,6 +8,8 @@ import Login from '../pages/auth/Login';
 import Register from '../pages/auth/Register';
 import ResumeDetail from '../pages/resumes/ResumeDetail';
 import ResumeList from '../pages/resumes/ResumeList';
+import JobDetail from '../pages/jobs/JobDetail';
+import JobList from '../pages/jobs/JobList';
 import ProtectedRoute from './ProtectedRoute';
 import PublicRoute from './PublicRoute';
 
@@ -28,6 +30,8 @@ export default function AppRoutes() {
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/resumes" element={<ResumeList />} />
           <Route path="/resumes/:id" element={<ResumeDetail />} />
+          <Route path="/jobs" element={<JobList />} />
+          <Route path="/jobs/:id" element={<JobDetail />} />
           <Route path="/profile" element={<Profile />} />
         </Route>
       </Route>

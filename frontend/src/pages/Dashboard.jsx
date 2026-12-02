@@ -1,4 +1,4 @@
-import { ArrowRight, Calendar, FileText, Mail, ShieldCheck, User } from 'lucide-react';
+import { ArrowRight, Briefcase, Calendar, FileText, Mail, ShieldCheck, User } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import { useAuth } from '../hooks/useAuth';
@@ -49,6 +49,14 @@ export default function Dashboard() {
             >
               <FileText className="h-4 w-4" aria-hidden="true" />
               <span>My Resumes</span>
+            </Link>
+
+            <Link
+              to="/jobs"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50"
+            >
+              <Briefcase className="h-4 w-4" aria-hidden="true" />
+              <span>Jobs</span>
             </Link>
 
             <Link

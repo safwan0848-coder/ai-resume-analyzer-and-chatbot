@@ -1,6 +1,6 @@
 # CareerMind AI – Frontend
 
-React + Vite + Tailwind CSS frontend for CareerMind AI (Phase 2: Authentication & Phase 3: Resume Management).
+React + Vite + Tailwind CSS frontend for CareerMind AI (Phase 2: Authentication, Phase 3: Resume Management & Phase 4: Job Management).
 
 ## Tech Stack
 
@@ -110,3 +110,8 @@ npm run preview
 | Replace resume file (`multipart/form-data`) | `PUT` | `/api/resumes/<id>/file/` | Bearer JWT |
 | Delete resume | `DELETE` | `/api/resumes/<id>/` | Bearer JWT |
 | Download resume (`blob`) | `GET` | `/api/resumes/<id>/download/` | Bearer JWT |
+| List/search/filter jobs | `GET` | `/api/jobs/` | Bearer JWT |
+| Create job | `POST` | `/api/jobs/` | Bearer JWT |
+| Retrieve job details | `GET` | `/api/jobs/<id>/` | Bearer JWT |
+| Update job | `PATCH` | `/api/jobs/<id>/` | Bearer JWT |
+| Delete job | `DELETE` | `/api/jobs/<id>/` | Bearer JWT |

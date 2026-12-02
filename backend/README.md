@@ -84,3 +84,31 @@ Run the full backend test suite (including `accounts` and `resumes` tests):
 
 - Local filesystem storage (`media/`) is used for development; cloud object storage (e.g., S3) is deferred to deployment phases.
 - `django-cors-headers` is not configured in `config/settings.py`; use the Vite dev proxy (`VITE_API_BASE_URL=/api`) during local frontend development.
+
+---
+
+## Phase 4: Job Management
+
+### `Job` Model (`jobs/models.py`)
+
+- `id`: `UUIDField` primary key
+- `user`: `ForeignKey` (`accounts.User`, `CASCADE` delete)
+- `title`, `company_name`: `CharField(255)` (required, non-blank)
+- `description`: `TextField` (30–30,000 chars)
+- `location`, `experience_level`, `salary_range`: optional metadata
+- `employment_type`: `FULL_TIME`, `PART_TIME`, `CONTRACT`, `INTERNSHIP`, `FREELANCE`
+- `work_mode`: `ONSITE`, `REMOTE`, `HYBRID`
+- `skills`: `JSONField` list of skill strings (max 50 items)
+- `source_url`: optional `http`/`https` `URLField`
+- `status`: `SAVED`, `APPLIED`, `INTERVIEWING`, `OFFER`, `REJECTED`, `ARCHIVED`
+- `created_at`, `updated_at`: timestamps
+
+### Job API Endpoints (All Require `Authorization: Bearer <access>`)
+
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/api/jobs/` | List/search/filter/paginate user jobs (`description_preview`) |
+| `POST` | `/api/jobs/` | Create a new job (`201 Created`, returns full `description`) |
+| `GET` | `/api/jobs/<uuid>/` | Retrieve job details with full `description` |
+| `PATCH` | `/api/jobs/<uuid>/` | Update job fields |
+| `DELETE` | `/api/jobs/<uuid>/` | Delete job (`204 No Content`) |
